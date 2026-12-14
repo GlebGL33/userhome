@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+
+usage() {
+    printf '%s\n' \
+        'Использование: userhome [-f file] [username]' \
+        '               userhome --help | --usage' \
+        'Выводит домашний каталог пользователя.' \
+        'По умолчанию используются /etc/passwd и текущий пользователь.'
+}
+
+invalid_usage() {
+    usage >&2
+    exit 3
+}
+
+if [[ $# -eq 1 && ( $1 == --help || $1 == --usage ) ]]; then
+    usage
+    exit 0
+fi
+
+file=/etc/passwd
+if [[ ${1-} == -f ]]; then
+    [[ $# -ge 2 && -n $2 ]] || invalid_usage
+    file=$2
+    shift 2
+fi
+
+[[ $# -le 1 && ${1-} != -* ]] || invalid_usage
+if [[ $# -eq 1 ]]; then
+    username=$1
+else
+    username=$(id -un) || exit 1
+fi
+
+if [[ ! -f $file || ! -r $file ]]; then
+    printf 'userhome: файл %s не найден или недоступен для чтения\n' "$file" >&2
+    exit 2
+fi
+
+if [[ -n $username && $username != *:* && $username != *$'\n'* ]]; then
+    if matches=$(grep -F -- "$username:" < "$file"); then
+        while IFS= read -r line; do
+            if [[ ${line%%:*} == "$username" ]]; then
+                cut -d ':' -f 6 <<< "$line"
+                exit $?
+            fi
+        done <<< "$matches"
+    elif [[ $? -ne 1 ]]; then
+        exit 2
+    fi
+fi
+
+printf 'userhome: пользователь %s не найден в файле %s\n' "$username" "$file" >&2
+exit 1
