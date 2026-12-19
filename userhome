@@ -1,54 +1,75 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# userhome - выводит домашний каталог пользователя из файла passwd.
+# Коды завершения: 0 успех, 1 пользователь не найден,
+# 2 файл не найден, 3 некорректный синтаксис.
+
+prog=$(basename "$0")
 
 usage() {
-    printf '%s\n' \
-        'Использование: userhome [-f file] [username]' \
-        '               userhome --help | --usage' \
-        'Выводит домашний каталог пользователя.' \
-        'По умолчанию используются /etc/passwd и текущий пользователь.'
+    cat <<EOF
+Использование: $prog [-f file] [username]
+       $prog --help | --usage
+
+Выводит домашний каталог пользователя username, найденный в файле file.
+
+Параметры:
+  -f file       файл в формате /etc/passwd (по умолчанию /etc/passwd)
+  username      имя пользователя (по умолчанию текущий пользователь)
+  --help, --usage   показать эту справку
+
+Коды завершения:
+  0  успех
+  1  пользователь не найден
+  2  файл не найден
+  3  некорректный синтаксис вызова
+EOF
 }
 
-invalid_usage() {
-    usage >&2
-    exit 3
-}
+file=/etc/passwd
+user=""
 
-if [[ $# -eq 1 && ( $1 == --help || $1 == --usage ) ]]; then
+if [ "$#" -eq 1 ] && { [ "$1" = "--help" ] || [ "$1" = "--usage" ]; }; then
     usage
     exit 0
 fi
 
-file=/etc/passwd
-if [[ ${1-} == -f ]]; then
-    [[ $# -ge 2 && -n $2 ]] || invalid_usage
-    file=$2
-    shift 2
+while getopts ":f:" opt; do
+    case "$opt" in
+        f) file=$OPTARG ;;
+        *) usage >&2; exit 3 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+if [ "$#" -gt 1 ]; then
+    usage >&2
+    exit 3
 fi
 
-[[ $# -le 1 && ${1-} != -* ]] || invalid_usage
-if [[ $# -eq 1 ]]; then
-    username=$1
+if [ "$#" -eq 1 ]; then
+    user=$1
 else
-    username=$(id -un) || exit 1
+    user=$(id -un)
 fi
 
-if [[ ! -f $file || ! -r $file ]]; then
-    printf 'userhome: файл %s не найден или недоступен для чтения\n' "$file" >&2
+if [ -z "$user" ]; then
+    usage >&2
+    exit 3
+fi
+
+if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    echo "$prog: файл '$file' не найден или недоступен для чтения" >&2
     exit 2
 fi
 
-if [[ -n $username && $username != *:* && $username != *$'\n'* ]]; then
-    if matches=$(grep -F -- "$username:" < "$file"); then
-        while IFS= read -r line; do
-            if [[ ${line%%:*} == "$username" ]]; then
-                cut -d ':' -f 6 <<< "$line"
-                exit $?
-            fi
-        done <<< "$matches"
-    elif [[ $? -ne 1 ]]; then
-        exit 2
-    fi
+escaped=$(printf '%s' "$user" | sed 's/[][\.*^$/]/\\&/g')
+line=$(grep -m1 -- "^${escaped}:" "$file")
+
+if [ -z "$line" ]; then
+    echo "$prog: пользователь '$user' не найден в файле '$file'" >&2
+    exit 1
 fi
 
-printf 'userhome: пользователь %s не найден в файле %s\n' "$username" "$file" >&2
-exit 1
+printf '%s\n' "$line" | cut -d: -f6
+exit 0
+
